@@ -2,7 +2,7 @@ import { acknowledgeAlertAction, commandDeviceAction } from "@/app/admin/actions
 import Link from "next/link";
 import { DeviceCreateForm } from "@/components/admin/DeviceCreateForm";
 import { listAlerts, listDevices, listPlots, latestReadings, listReadings } from "@/db/queries";
-import { currentRole } from "@/lib/admin";
+import { currentRole, requireOperator } from "@/lib/admin";
 import { timeAgo } from "@/lib/farm";
 import { otaCommand } from "@/lib/iot/ota";
 
@@ -12,6 +12,7 @@ export default async function NodesPage({
   searchParams: Promise<{ device?: string }>;
 }) {
   const params = await searchParams;
+  await requireOperator();
   const role = await currentRole();
   const operator = role === "operator";
   const [devices, readings, alerts, plots] = await Promise.all([

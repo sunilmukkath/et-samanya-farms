@@ -7,6 +7,13 @@ const nextConfig: NextConfig = {
     root: path.join(__dirname),
   },
   serverExternalPackages: ["postgres"],
+  experimental: {
+    serverActions: {
+      // Photos are shrunk on the phone first; this leaves room for a day's report with
+      // up to five photos. Vercel caps a request at 4.5 MB.
+      bodySizeLimit: "4mb",
+    },
+  },
   async headers() {
     return [
       {

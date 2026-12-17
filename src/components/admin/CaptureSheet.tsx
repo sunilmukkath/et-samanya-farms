@@ -6,7 +6,8 @@ import { VoiceNote } from "@/components/admin/VoiceNote";
 import type { AiSuggestion, AnimalRow, ObservationDomain, PlantStandRow, PlotRow } from "@/db/schema";
 import { resolveFieldOptions } from "@/lib/capture";
 import type { CaptureField, DomainDef, RuntimeFarm } from "@/lib/packs/types";
-import { enqueueObservation } from "@/lib/offline-queue";
+import { sendOrQueue } from "@/lib/offline-queue";
+import { compressFormPhotos, compressPhoto } from "@/lib/photo-compress";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 
@@ -95,14 +96,14 @@ export function CaptureSheet({
       action={(formData) => {
         setMessage(null);
         start(async () => {
-          if (typeof navigator !== "undefined" && !navigator.onLine) {
-            await enqueueObservation(formData);
-            setMessage("Saved on this phone. It will send when you have signal.");
+          await compressFormPhotos(formData);
+          const outcome = await sendOrQueue("observation", formData, createObservationAction);
+          if (outcome.status === "queued") {
+            setMessage("Saved on this phone. It will send by itself when there is signal.");
             return;
           }
-          const result = await createObservationAction(formData);
-          if (!result.ok) {
-            setMessage(result.error);
+          if (outcome.status === "error") {
+            setMessage(outcome.error);
             return;
           }
           router.push(afterSave);
@@ -145,11 +146,12 @@ export function CaptureSheet({
             if (preview) URL.revokeObjectURL(preview);
             setPreview(file ? URL.createObjectURL(file) : null);
             if (!file || !visionEnabled) return;
-            const fd = new FormData();
-            fd.set("photo", file);
-            fd.set("domain", domain);
             start(async () => {
-              const result = await suggestTreeVisionAction(fd);
+              const fd = new FormData();
+              fd.set("photo", await compressPhoto(file));
+              fd.set("domain", domain);
+              const result = await suggestTreeVisionAction(fd).catch(() => null);
+              if (!result) return;
               if (result.ok) setAi(result.suggestion);
             });
           }}
@@ -211,7 +213,7 @@ export function CaptureSheet({
           onClick={() => setShowCollapsed((open) => !open)}
           className="tap text-sm font-semibold text-leaf-deep"
         >
-          {showCollapsed ? "Hide extra water" : "More water"}
+          {showCollapsed ? "Fewer details" : domain === "rain" ? "More water" : "More details"}
         </button>
       ) : null}
 

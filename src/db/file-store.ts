@@ -21,6 +21,7 @@ import type {
   SpeciesRow,
   TaskRow,
   TreeRow,
+  WorkerRow,
   ZoneRow,
 } from "@/db/schema";
 import { chartOfAccounts } from "@/lib/accounts";
@@ -36,6 +37,7 @@ type FarmFile = {
   plots: PlotRow[];
   animals: AnimalRow[];
   tasks: TaskRow[];
+  workers: WorkerRow[];
   briefs: BriefRow[];
   ledger: LedgerRow[];
   profile: FarmProfileRow | null;
@@ -94,6 +96,16 @@ function revive(data: Partial<FarmFile>): FarmFile {
       ...row,
       dueAt: asDate(row.dueAt),
       completedAt: asDate(row.completedAt),
+      createdAt: new Date(row.createdAt),
+      assignee: row.assignee ?? null,
+      note: row.note ?? null,
+      createdBy: row.createdBy ?? null,
+    })),
+    workers: (data.workers ?? []).map((row) => ({
+      ...row,
+      dailyRate: row.dailyRate ?? null,
+      phone: row.phone ?? null,
+      active: row.active !== false,
       createdAt: new Date(row.createdAt),
     })),
     briefs: (data.briefs ?? []).map((row) => ({
@@ -185,6 +197,7 @@ function seed(): FarmFile {
     })),
     animals: [],
     tasks: [],
+    workers: [],
     briefs: [],
     ledger: [],
     profile: {
@@ -441,6 +454,36 @@ export const fileStore = {
       if (exists) return row;
       data.tasks.unshift(row);
       return row;
+    });
+  },
+  async listWorkers(includeInactive = false) {
+    const data = await read();
+    return data.workers
+      .filter((row) => includeInactive || row.active)
+      .sort((a, b) => a.name.localeCompare(b.name));
+  },
+  insertWorker(row: WorkerRow) {
+    return mutate((data) => {
+      data.workers.push(row);
+      return row;
+    });
+  },
+  updateWorker(id: string, patch: Partial<WorkerRow>) {
+    return mutate((data) => {
+      const row = data.workers.find((worker) => worker.id === id);
+      if (!row) return;
+      Object.assign(row, patch);
+    });
+  },
+  async getTask(id: string) {
+    const data = await read();
+    return data.tasks.find((task) => task.id === id) ?? null;
+  },
+  updateTask(id: string, patch: Partial<TaskRow>) {
+    return mutate((data) => {
+      const row = data.tasks.find((task) => task.id === id);
+      if (!row) return;
+      Object.assign(row, patch);
     });
   },
   completeTask(id: string, observationId: string | null) {

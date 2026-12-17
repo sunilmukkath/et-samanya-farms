@@ -44,7 +44,7 @@ export function getDb() {
 
 export async function ensureSchema() {
   if (!process.env.DATABASE_URL) return;
-  if (globalForDb.farmDbReady === 3) return;
+  if (globalForDb.farmDbReady === 4) return;
   const sql = getSql();
 
   await sql`CREATE TABLE IF NOT EXISTS species_catalog (
@@ -144,6 +144,19 @@ export async function ensureSchema() {
     animal_id text,
     completed_at timestamptz,
     completed_observation_id text,
+    created_at timestamptz NOT NULL DEFAULT now()
+  )`;
+
+  await sql`ALTER TABLE tasks ADD COLUMN IF NOT EXISTS assignee text`;
+  await sql`ALTER TABLE tasks ADD COLUMN IF NOT EXISTS note text`;
+  await sql`ALTER TABLE tasks ADD COLUMN IF NOT EXISTS created_by text`;
+
+  await sql`CREATE TABLE IF NOT EXISTS workers (
+    id text PRIMARY KEY,
+    name text NOT NULL,
+    daily_rate integer,
+    phone text,
+    active boolean NOT NULL DEFAULT true,
     created_at timestamptz NOT NULL DEFAULT now()
   )`;
 
@@ -376,5 +389,5 @@ export async function ensureSchema() {
       VALUES (${"farm"}, NULL, NULL, ${mintDeviceToken()}, now(), now())`;
   }
 
-  globalForDb.farmDbReady = 3;
+  globalForDb.farmDbReady = 4;
 }

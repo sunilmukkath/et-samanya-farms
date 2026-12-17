@@ -21,6 +21,7 @@ import {
   readings,
   speciesCatalog,
   tasks,
+  workers,
   trees,
   type AlertRow,
   type AnimalRow,
@@ -44,6 +45,7 @@ import {
   type ReadingRow,
   type SpeciesRow,
   type TaskRow,
+  type WorkerRow,
   type TreeHealth,
   type TreeRow,
   type ZoneRow,
@@ -387,10 +389,20 @@ export async function listTasks(includeDone = false): Promise<TaskRow[]> {
   return client.select().from(tasks).where(isNull(tasks.completedAt)).orderBy(desc(tasks.createdAt)).limit(80);
 }
 
-export async function insertTask(input: Omit<TaskRow, "id" | "createdAt"> & { id?: string }) {
+export type NewTask = Omit<TaskRow, "id" | "createdAt" | "assignee" | "note" | "createdBy"> & {
+  id?: string;
+  assignee?: string | null;
+  note?: string | null;
+  createdBy?: string | null;
+};
+
+export async function insertTask(input: NewTask) {
   const row: TaskRow = {
     ...input,
     id: input.id ?? crypto.randomUUID(),
+    assignee: input.assignee ?? null,
+    note: input.note ?? null,
+    createdBy: input.createdBy ?? null,
     createdAt: new Date(),
   };
   if (fileStoreEnabled()) return fileStore.insertTask(row);
@@ -411,6 +423,43 @@ export async function completeTask(id: string, observationId: string | null) {
     .update(tasks)
     .set({ completedAt: new Date(), completedObservationId: observationId })
     .where(eq(tasks.id, id));
+}
+
+export async function getTask(id: string): Promise<TaskRow | null> {
+  if (fileStoreEnabled()) return fileStore.getTask(id);
+  if (!isDatabaseConfigured()) return null;
+  const client = await db();
+  const rows = await client.select().from(tasks).where(eq(tasks.id, id)).limit(1);
+  return rows[0] ?? null;
+}
+
+export async function updateTask(id: string, patch: Partial<Omit<TaskRow, "id" | "createdAt">>) {
+  if (fileStoreEnabled()) return fileStore.updateTask(id, patch);
+  const client = await db();
+  await client.update(tasks).set(patch).where(eq(tasks.id, id));
+}
+
+export async function listWorkers(includeInactive = false): Promise<WorkerRow[]> {
+  if (fileStoreEnabled()) return fileStore.listWorkers(includeInactive);
+  if (!isDatabaseConfigured()) return [];
+  const client = await db();
+  const query = client.select().from(workers);
+  const rows = includeInactive ? await query : await query.where(eq(workers.active, true));
+  return rows.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export async function insertWorker(input: Omit<WorkerRow, "id" | "createdAt"> & { id?: string }) {
+  const row: WorkerRow = { ...input, id: input.id ?? crypto.randomUUID(), createdAt: new Date() };
+  if (fileStoreEnabled()) return fileStore.insertWorker(row);
+  const client = await db();
+  await client.insert(workers).values(row);
+  return row;
+}
+
+export async function updateWorker(id: string, patch: Partial<Omit<WorkerRow, "id" | "createdAt">>) {
+  if (fileStoreEnabled()) return fileStore.updateWorker(id, patch);
+  const client = await db();
+  await client.update(workers).set(patch).where(eq(workers.id, id));
 }
 
 export async function latestBrief(kind?: string): Promise<BriefRow | null> {

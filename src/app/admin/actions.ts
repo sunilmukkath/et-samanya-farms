@@ -7,21 +7,29 @@ import {
   completeTask,
   getDevice,
   getTree,
+  getTask,
   insertAnimal,
   insertDevice,
   insertLedger,
   insertObservation,
   insertPlantStand,
   insertPlot,
+  insertTask,
   insertTree,
+  insertWorker,
   listAnimals,
   listObservations,
   listPlantStands,
+  listTasks,
+  listWorkers,
   nearbyTrees,
   saveFarmBoundary,
   saveFarmProfileRecord,
+  updateAnimal,
   updatePlot,
+  updateTask,
   updateTree,
+  updateWorker,
   upsertSpecies,
 } from "@/db/queries";
 import type {
@@ -36,11 +44,14 @@ import type {
   PlotKind,
   TreeHabit,
   TreeHealth,
+  WorkerDay,
 } from "@/db/schema";
 import { farmRole, requireAdmin, requireOperator } from "@/lib/admin";
 import { askFarm, askGuide } from "@/lib/ask";
 import { loadFieldGuide, type GuideScale } from "@/lib/guide";
 import { generateFarmBrief } from "@/lib/brief";
+import { dayFacts, daySummaryText } from "@/lib/day-summary";
+import { istDateKey, istDayStart, isValidDateKey } from "@/lib/farm-day";
 import { detailsFromFields, resolveFieldOptions } from "@/lib/capture";
 import { applyPhi } from "@/lib/phi";
 import { parseSpokenLog } from "@/lib/voice-log";
@@ -71,6 +82,8 @@ function revalidateAdmin() {
   revalidatePath("/admin/nodes");
   revalidatePath("/admin/stands");
   revalidatePath("/admin/setup");
+  revalidatePath("/admin/today");
+  revalidatePath("/admin/workers");
   revalidatePath("/harvest");
 }
 
@@ -155,9 +168,9 @@ export async function createObservationAction(formData: FormData) {
   const role = farmRole(session.user?.email);
   const source = sourceValue(str(formData, "source"), role);
 
-  await insertObservation({
+  const saved = await insertObservation({
     domain: domainRaw,
-    occurredAt: new Date(),
+    occurredAt: whenQueued(formData),
     note: str(formData, "note") || null,
     photoUrl,
     lat: num(formData, "lat"),
@@ -180,8 +193,87 @@ export async function createObservationAction(formData: FormData) {
     }
   }
 
+  if (domainRaw === "animals" && details.animalEvent) {
+    await applyAnimalEvent(details, animalId, saved.id, session.user?.email ?? null);
+  }
+
   revalidateAdmin();
-  return { ok: true as const };
+  return { ok: true as const, id: saved.id };
+}
+
+/**
+ * An entry sent from the phone's waiting list keeps the time it was written,
+ * not the time the signal came back. Anything odd falls back to now.
+ */
+function whenQueued(form: FormData) {
+  const raw = str(form, "queuedAt");
+  if (!raw) return new Date();
+  const at = new Date(raw);
+  const now = Date.now();
+  if (Number.isNaN(at.getTime()) || at.getTime() > now || now - at.getTime() > 30 * 24 * 60 * 60 * 1000) {
+    return new Date();
+  }
+  return at;
+}
+
+const herdTaskTitles: Record<string, string> = {
+  Deworm: "Deworm the goats",
+  Vaccine: "Vaccinate the goats",
+};
+
+/** Goat records that change the herd: kids join it, deaths and sales leave it, and the next dose goes on the work list. */
+async function applyAnimalEvent(
+  details: ObservationDetails,
+  animalId: string | null,
+  observationId: string,
+  createdBy: string | null,
+) {
+  const event = details.animalEvent ?? "";
+  const runtime = await getRuntimeFarm();
+  const herd = animalId ? await listAnimals() : [];
+  const animal = animalId ? herd.find((row) => row.id === animalId) : undefined;
+
+  if (event === "Kidding" && details.kidsBorn && details.kidsBorn > 0) {
+    const count = Math.min(Math.round(details.kidsBorn), 6);
+    const today = istDateKey();
+    for (let i = 1; i <= count; i += 1) {
+      await insertAnimal({
+        name: animal ? `${animal.name} kid ${i}` : `Kid ${today} ${i}`,
+        species: animal?.species ?? runtime.defaultAnimalKind,
+        sex: null,
+        tag: null,
+        bornOn: istDayStart(today),
+        status: "active",
+        note: animal ? `Born to ${animal.name}` : "Born on the farm",
+      });
+    }
+  }
+  if (animal && (event === "Death" || event === "Sold")) {
+    await updateAnimal(animal.id, { status: event === "Death" ? "dead" : "sold" });
+  }
+
+  const title = herdTaskTitles[event];
+  if (title) {
+    const open = await listTasks(false);
+    for (const task of open) {
+      if (task.title.startsWith(title)) await completeTask(task.id, observationId);
+    }
+    if (details.nextDueOn && isValidDateKey(details.nextDueOn)) {
+      await insertTask({
+        title,
+        dueAt: istDayStart(details.nextDueOn),
+        source: "human",
+        domain: "animals",
+        treeId: null,
+        plotId: null,
+        animalId: null,
+        completedAt: null,
+        completedObservationId: null,
+        note: details.product ? `Last time: ${details.product}` : null,
+        createdBy,
+      });
+    }
+  }
 }
 
 export async function createTreeAction(formData: FormData) {
@@ -515,6 +607,280 @@ export async function completeTaskAction(formData: FormData) {
   revalidateAdmin();
 }
 
+/** Mark a job done, with an optional photo and line, so the proof sits in the log. */
+export async function finishTaskAction(formData: FormData) {
+  const session = await requireAdmin();
+  if (!canPersistFarmData()) return { ok: false as const, error: "Add Railway DATABASE_URL to save on Vercel." };
+  const id = str(formData, "id");
+  const task = id ? await getTask(id) : null;
+  if (!task) return { ok: false as const, error: "That job is gone." };
+  if (task.completedAt) return { ok: true as const };
+
+  let photoUrl: string | null = null;
+  try {
+    const file = photoFile(formData);
+    photoUrl = file ? await uploadPhoto(file) : null;
+  } catch (error) {
+    return { ok: false as const, error: error instanceof Error ? error.message : "Photo upload failed." };
+  }
+  const note = str(formData, "note");
+  let observationId: string | null = null;
+  if (photoUrl || note) {
+    const role = farmRole(session.user?.email);
+    const domain: ObservationDomain = task.domain ?? "activity";
+    const saved = await insertObservation({
+      domain,
+      occurredAt: whenQueued(formData),
+      note: [`Done: ${task.title}`, note].filter(Boolean).join(". "),
+      photoUrl,
+      lat: null,
+      lng: null,
+      accuracyM: null,
+      weather: weatherSnapshot(await getFarmWeather()),
+      details: domain === "activity" ? { activityType: "Job done" } : null,
+      treeId: task.treeId,
+      plotId: task.plotId,
+      animalId: task.animalId,
+      plantStandId: null,
+      source: sourceValue("", role),
+      createdBy: session.user?.email ?? null,
+    });
+    observationId = saved.id;
+  }
+  await completeTask(task.id, observationId);
+  revalidateAdmin();
+  return { ok: true as const };
+}
+
+/** A job someone hands out, with a day it is due and who should do it. */
+export async function createTaskAction(formData: FormData) {
+  const session = await requireAdmin();
+  if (!canPersistFarmData()) return;
+  const title = str(formData, "title");
+  if (!title) return;
+  const due = str(formData, "dueOn");
+  const domain = str(formData, "domain");
+  await insertTask({
+    title: title.slice(0, 140),
+    dueAt: isValidDateKey(due) ? istDayStart(due) : null,
+    source: "human",
+    domain: isObservationDomain(domain) ? domain : null,
+    treeId: null,
+    plotId: null,
+    animalId: null,
+    completedAt: null,
+    completedObservationId: null,
+    assignee: str(formData, "assignee") || null,
+    note: str(formData, "note") || null,
+    createdBy: session.user?.email ?? null,
+  });
+  revalidateAdmin();
+}
+
+export async function moveTaskAction(formData: FormData) {
+  await requireOperator();
+  const id = str(formData, "id");
+  const due = str(formData, "dueOn");
+  if (!id) return;
+  await updateTask(id, { dueAt: isValidDateKey(due) ? istDayStart(due) : null });
+  revalidateAdmin();
+}
+
+export async function createWorkerAction(formData: FormData) {
+  const session = await requireAdmin();
+  if (!canPersistFarmData()) return;
+  const name = str(formData, "name");
+  if (!name) return;
+  const operator = farmRole(session.user?.email) === "operator";
+  const rate = num(formData, "dailyRate");
+  await insertWorker({
+    name: name.slice(0, 60),
+    dailyRate: operator && rate != null && rate >= 0 ? Math.round(rate) : null,
+    phone: str(formData, "phone") || null,
+    active: true,
+  });
+  revalidateAdmin();
+}
+
+export async function updateWorkerAction(formData: FormData) {
+  await requireOperator();
+  const id = str(formData, "id");
+  if (!id) return;
+  const patch: Parameters<typeof updateWorker>[1] = {};
+  const rate = num(formData, "dailyRate");
+  if (formData.has("dailyRate")) patch.dailyRate = rate != null && rate >= 0 ? Math.round(rate) : null;
+  const active = str(formData, "active");
+  if (active === "yes" || active === "no") patch.active = active === "yes";
+  const name = str(formData, "name");
+  if (name) patch.name = name.slice(0, 60);
+  await updateWorker(id, patch);
+  revalidateAdmin();
+}
+
+/**
+ * The day report: one screen, saved as the usual entries so the log, the water card,
+ * the herd and the weekly brief all pick it up.
+ */
+export async function saveDayReportAction(formData: FormData) {
+  const session = await requireAdmin();
+  if (!canPersistFarmData()) {
+    return { ok: false as const, error: "Add Railway DATABASE_URL to save logs on Vercel." };
+  }
+  const occurredAt = whenQueued(formData);
+  const requestedDay = str(formData, "reportDate");
+  const reportDate = isValidDateKey(requestedDay) ? requestedDay : istDateKey(occurredAt);
+  const reportId = str(formData, "reportId") || crypto.randomUUID();
+  const role = farmRole(session.user?.email);
+  const source = sourceValue("", role);
+  const createdBy = session.user?.email ?? null;
+  const runtime = await getRuntimeFarm();
+
+  const files = formData
+    .getAll("photos")
+    .filter((value): value is File => value instanceof File && value.size > 0)
+    .slice(0, 5);
+  const photoUrls: string[] = [];
+  try {
+    for (const file of files) {
+      const url = await uploadPhoto(file);
+      if (url) photoUrls.push(url);
+    }
+  } catch (error) {
+    return { ok: false as const, error: error instanceof Error ? error.message : "Photo upload failed." };
+  }
+
+  const roster = await listWorkers(true);
+  const workers: WorkerDay[] = [];
+  for (const raw of formData.getAll("attendance")) {
+    if (typeof raw !== "string") continue;
+    const [workerId, day] = raw.split(":");
+    const worker = roster.find((row) => row.id === workerId);
+    if (!worker || (day !== "full" && day !== "half")) continue;
+    workers.push({ workerId: worker.id, name: worker.name, day, rate: worker.dailyRate });
+  }
+  const extraHelpers = Math.max(0, Math.min(50, Math.round(num(formData, "extraHelpers") ?? 0)));
+  const workDone = str(formData, "workDone");
+
+  const weather = weatherSnapshot(await getFarmWeather());
+  const base = {
+    occurredAt,
+    lat: num(formData, "lat"),
+    lng: num(formData, "lng"),
+    accuracyM: num(formData, "accuracyM"),
+    weather,
+    treeId: null,
+    plotId: null,
+    animalId: null,
+    plantStandId: null,
+    source,
+    createdBy,
+  };
+  const stamp = { reportId, reportDate };
+  const saved: string[] = [];
+  let photosLeft = [...photoUrls];
+  function takePhotos() {
+    const [first = null, ...rest] = photosLeft;
+    photosLeft = [];
+    return { photoUrl: first, photos: rest.length ? rest : undefined };
+  }
+
+  if (workers.length || extraHelpers || workDone) {
+    const pics = takePhotos();
+    const row = await insertObservation({
+      ...base,
+      domain: "activity",
+      note: workDone || null,
+      photoUrl: pics.photoUrl,
+      details: {
+        ...stamp,
+        activityType: "Labour",
+        workers,
+        attendees: workers.length + extraHelpers,
+        who: workers.map((worker) => worker.name).join(", ") || undefined,
+        photos: pics.photos,
+      },
+    });
+    saved.push(row.id);
+  }
+
+  const goatCount = num(formData, "goatCount");
+  const goatSick = num(formData, "goatSick");
+  const feedKg = num(formData, "feedKg");
+  const goatNote = str(formData, "goatNote");
+  if (goatCount != null || goatSick != null || feedKg != null || goatNote) {
+    const row = await insertObservation({
+      ...base,
+      domain: "animals",
+      note: goatNote || null,
+      photoUrl: null,
+      details: {
+        ...stamp,
+        animalKind: runtime.defaultAnimalKind,
+        animalEvent: "Check",
+        animalCount: goatCount ?? undefined,
+        sickCount: goatSick ?? undefined,
+        animalCondition: goatSick ? "Watch" : "Healthy",
+        feedKg: feedKg ?? undefined,
+      },
+    });
+    saved.push(row.id);
+  }
+
+  const pump = str(formData, "pump");
+  const pumpMinutes = num(formData, "pumpMinutes");
+  const tankLevel = str(formData, "tankLevel");
+  const rainMm = num(formData, "rainMm");
+  if (pump || pumpMinutes != null || tankLevel || rainMm != null) {
+    const row = await insertObservation({
+      ...base,
+      domain: "rain",
+      note: null,
+      photoUrl: null,
+      details: {
+        ...stamp,
+        pumpOn: pump === "on" ? true : pump === "off" ? false : undefined,
+        irrigationMinutes: pumpMinutes ?? undefined,
+        tankLevel: tankLevel || undefined,
+        rainMm: rainMm ?? undefined,
+      },
+    });
+    saved.push(row.id);
+  }
+
+  const problem = str(formData, "problem");
+  if (problem || photosLeft.length) {
+    const pics = takePhotos();
+    const row = await insertObservation({
+      ...base,
+      domain: "activity",
+      note: problem || "Photos from the day",
+      photoUrl: pics.photoUrl,
+      details: {
+        ...stamp,
+        activityType: problem ? "Problem" : "Other",
+        problem: problem || undefined,
+        photos: pics.photos,
+      },
+    });
+    saved.push(row.id);
+  }
+
+  const doneIds = formData.getAll("doneTask").filter((value): value is string => typeof value === "string");
+  for (const id of doneIds) await completeTask(id, saved[0] ?? null);
+
+  if (!saved.length && !doneIds.length) {
+    return { ok: false as const, error: "Nothing to save yet. Mark who came, or add a line." };
+  }
+
+  revalidateAdmin();
+  const [rows, tasks] = await Promise.all([
+    listObservations({ since: istDayStart(reportDate), limit: 200 }),
+    listTasks(true),
+  ]);
+  const summary = daySummaryText(dayFacts(rows, tasks, reportDate), runtime.shortName);
+  return { ok: true as const, summary };
+}
+
 export async function createPlotAction(formData: FormData) {
   await requireAdmin();
   const name = str(formData, "name");
@@ -554,16 +920,27 @@ export async function createAnimalAction(formData: FormData) {
   const name = str(formData, "name");
   if (!name) return;
   const runtime = await getRuntimeFarm();
-  await insertAnimal({
-    name,
-    species: str(formData, "species") || runtime.defaultAnimalKind,
-    sex: str(formData, "sex") || null,
-    tag: str(formData, "tag") || null,
-    bornOn: null,
-    status: str(formData, "status") || "active",
-    note: str(formData, "note") || null,
-  });
+  const count = Math.max(1, Math.min(60, Math.round(num(formData, "count") ?? 1)));
+  const born = str(formData, "bornOn");
+  for (let i = 1; i <= count; i += 1) {
+    const label = count > 1 ? `${name}-${String(i).padStart(2, "0")}` : name;
+    await insertAnimal({
+      name: label,
+      species: str(formData, "species") || runtime.defaultAnimalKind,
+      sex: str(formData, "sex") || null,
+      tag: count > 1 ? label : str(formData, "tag") || null,
+      bornOn: isValidDateKey(born) ? istDayStart(born) : null,
+      status: str(formData, "status") || "active",
+      note: str(formData, "note") || null,
+    });
+  }
   revalidateAdmin();
+}
+
+/** Goat page shortcut: a record for one goat or the whole herd, saved like any other log entry. */
+export async function recordAnimalEventAction(formData: FormData) {
+  formData.set("domain", "animals");
+  await createObservationAction(formData);
 }
 
 export async function createLedgerAction(formData: FormData) {

@@ -7,7 +7,7 @@ import { usePathname } from "next/navigation";
 export type AdminTab = {
   href: string;
   label: string;
-  icon: "home" | "map" | "log" | "more";
+  icon: "home" | "today" | "map" | "log" | "more";
 };
 
 export function AdminHeader({
@@ -48,7 +48,10 @@ export function AdminTabBar({ tabs }: { tabs: AdminTab[] }) {
 
   return (
     <nav className="admin-no-print z-30 shrink-0 border-t border-white/10 bg-leaf-deep pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]">
-      <div className={`mx-auto grid max-w-xl text-center ${tabs.length > 2 ? "grid-cols-4" : "grid-cols-2"}`}>
+      <div
+        className="mx-auto grid max-w-xl text-center"
+        style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}
+      >
         {tabs.map((tab) => {
           const on = tabIsOn(tab.href, path);
           return (
@@ -72,6 +75,7 @@ function tabIsOn(href: string, path: string) {
   const base = href.split("?")[0];
   if (base === "/admin") return path === "/admin";
   if (base === "/admin/map") return path.startsWith("/admin/map");
+  if (base === "/admin/today") return path.startsWith("/admin/today");
   if (href === "/admin/log") {
     return path === "/admin/log" || path.startsWith("/admin/log/") || path.startsWith("/admin/logs");
   }
@@ -80,6 +84,7 @@ function tabIsOn(href: string, path: string) {
       path.startsWith("/admin") &&
       path !== "/admin" &&
       !path.startsWith("/admin/map") &&
+      !path.startsWith("/admin/today") &&
       !path.startsWith("/admin/log") &&
       !path.startsWith("/admin/logs")
     );
@@ -93,6 +98,15 @@ function TabGlyph({ name }: { name: AdminTab["icon"] }) {
     return (
       <svg viewBox="0 0 24 24" className={common} fill="none" aria-hidden>
         <path d="M4 11.5 12 5l8 6.5V20a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1-1v-8.5Z" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
+      </svg>
+    );
+  }
+  if (name === "today") {
+    return (
+      <svg viewBox="0 0 24 24" className={common} fill="none" aria-hidden>
+        <rect x="5" y="4.5" width="14" height="16" rx="2" stroke="currentColor" strokeWidth="1.8" />
+        <path d="M9 4.5h6v2.5H9z" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
+        <path d="m8.5 13 2.3 2.3L15.5 10.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
     );
   }
