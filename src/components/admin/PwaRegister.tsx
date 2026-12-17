@@ -1,6 +1,6 @@
 "use client";
 
-import { createObservationAction, finishTaskAction, saveDayReportAction } from "@/app/admin/actions";
+import { addStudyNoteAction, createObservationAction, finishTaskAction, saveDayReportAction } from "@/app/admin/actions";
 import { flushQueue, QUEUE_EVENT, queuedCount } from "@/lib/offline-queue";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
@@ -13,7 +13,7 @@ export function PwaRegister() {
   const flush = useCallback(async () => {
     setSending(true);
     const before = await queuedCount();
-    const left = await flushQueue({ observation: createObservationAction, day: saveDayReportAction, task: finishTaskAction });
+    const left = await flushQueue({ observation: createObservationAction, day: saveDayReportAction, task: finishTaskAction, study: addStudyNoteAction });
     setQueued(left);
     setSending(false);
     if (left < before) router.refresh();

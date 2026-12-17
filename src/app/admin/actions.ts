@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
 import {
   acknowledgeAlert,
   canPersistFarmData,
@@ -31,7 +32,16 @@ import {
   updateTree,
   updateWorker,
   upsertSpecies,
+  getStudy,
+  insertStudy,
+  insertStudyNote,
+  insertTeamMember,
+  listTeam,
+  updateStudy,
+  updateTeamMember,
 } from "@/db/queries";
+import { parseTeamInput } from "@/lib/team";
+import { studyTopics } from "@/lib/research";
 import type {
   AiSuggestion,
   DeviceKind,
@@ -46,7 +56,7 @@ import type {
   TreeHealth,
   WorkerDay,
 } from "@/db/schema";
-import { farmRole, requireAdmin, requireOperator } from "@/lib/admin";
+import { requireAdmin, requireOperator, sessionRole } from "@/lib/admin";
 import { askFarm, askGuide } from "@/lib/ask";
 import { loadFieldGuide, type GuideScale } from "@/lib/guide";
 import { generateFarmBrief } from "@/lib/brief";
@@ -84,6 +94,8 @@ function revalidateAdmin() {
   revalidatePath("/admin/setup");
   revalidatePath("/admin/today");
   revalidatePath("/admin/workers");
+  revalidatePath("/admin/team");
+  revalidatePath("/admin/research");
   revalidatePath("/harvest");
 }
 
@@ -165,7 +177,7 @@ export async function createObservationAction(formData: FormData) {
   const plotId = str(formData, "plotId") || null;
   const animalId = str(formData, "animalId") || null;
   const plantStandId = str(formData, "plantStandId") || details.plantStandId || null;
-  const role = farmRole(session.user?.email);
+  const role = await sessionRole(session);
   const source = sourceValue(str(formData, "source"), role);
 
   const saved = await insertObservation({
@@ -358,7 +370,7 @@ export async function createTreeAction(formData: FormData) {
     treeId: tree.id,
     plotId: str(formData, "plotId") || null,
     animalId: null,
-    source: farmRole(session.user?.email) === "staff" ? "staff" : "operator",
+    source: (await sessionRole(session)) === "staff" ? "staff" : "operator",
     createdBy: session.user?.email ?? null,
   });
 
@@ -534,7 +546,7 @@ export async function saveSectionCountAction(formData: FormData) {
     treeId: null,
     plotId,
     animalId: null,
-    source: farmRole(session.user?.email) === "staff" ? "staff" : "operator",
+    source: (await sessionRole(session)) === "staff" ? "staff" : "operator",
     createdBy: session.user?.email ?? null,
   });
   revalidateAdmin();
@@ -552,7 +564,6 @@ export async function finishTreeCountAction() {
     clearFarmProfileCache();
   }
   revalidateAdmin();
-  const { redirect } = await import("next/navigation");
   redirect("/admin");
 }
 
@@ -626,7 +637,7 @@ export async function finishTaskAction(formData: FormData) {
   const note = str(formData, "note");
   let observationId: string | null = null;
   if (photoUrl || note) {
-    const role = farmRole(session.user?.email);
+    const role = await sessionRole(session);
     const domain: ObservationDomain = task.domain ?? "activity";
     const saved = await insertObservation({
       domain,
@@ -691,7 +702,7 @@ export async function createWorkerAction(formData: FormData) {
   if (!canPersistFarmData()) return;
   const name = str(formData, "name");
   if (!name) return;
-  const operator = farmRole(session.user?.email) === "operator";
+  const operator = (await sessionRole(session)) === "operator";
   const rate = num(formData, "dailyRate");
   await insertWorker({
     name: name.slice(0, 60),
@@ -730,7 +741,7 @@ export async function saveDayReportAction(formData: FormData) {
   const requestedDay = str(formData, "reportDate");
   const reportDate = isValidDateKey(requestedDay) ? requestedDay : istDateKey(occurredAt);
   const reportId = str(formData, "reportId") || crypto.randomUUID();
-  const role = farmRole(session.user?.email);
+  const role = await sessionRole(session);
   const source = sourceValue("", role);
   const createdBy = session.user?.email ?? null;
   const runtime = await getRuntimeFarm();
@@ -1106,5 +1117,140 @@ export async function saveFarmSetupAction(formData: FormData) {
   }
   await saveFarmProfileRecord(next);
   clearFarmProfileCache();
+  revalidateAdmin();
+}
+
+function teamFields(formData: FormData) {
+  const fields: Record<string, unknown> = {};
+  for (const key of ["name", "email", "phone", "title", "startedOn", "status", "monthlyPay", "dailyRate", "note"]) {
+    fields[key] = str(formData, key);
+  }
+  fields.modules = formData.getAll("modules").map(String);
+  return fields;
+}
+
+function teamBack(params: Record<string, string>): never {
+  const query = new URLSearchParams(params).toString();
+  redirect(`/admin/team${query ? `?${query}` : ""}`);
+}
+
+function sameEmailError(error: unknown) {
+  const text = error instanceof Error ? `${error.message} ${String((error as { cause?: unknown }).cause ?? "")}` : String(error);
+  return /already on the team|duplicate key|unique/i.test(text);
+}
+
+/** Team page: operators add people. A Gmail here lets that person sign in with Google as staff. */
+export async function createTeamMemberAction(formData: FormData) {
+  await requireOperator();
+  if (!canPersistFarmData()) teamBack({ error: "The app can't save here yet. Add the database first." });
+  const parsed = parseTeamInput(teamFields(formData));
+  if (!parsed.ok) teamBack({ error: parsed.error });
+  if (parsed.data.email && (await listTeam()).some((member) => member.email === parsed.data.email)) {
+    teamBack({ error: "That email is already on the team." });
+  }
+  let failed = "";
+  try {
+    await insertTeamMember(parsed.data);
+  } catch (error) {
+    failed = sameEmailError(error) ? "That email is already on the team." : "Couldn't save. Try again.";
+  }
+  if (failed) teamBack({ error: failed });
+  revalidateAdmin();
+  teamBack({ saved: parsed.data.name });
+}
+
+export async function updateTeamMemberAction(formData: FormData) {
+  await requireOperator();
+  const id = str(formData, "id");
+  if (!id) teamBack({});
+  const parsed = parseTeamInput(teamFields(formData));
+  if (!parsed.ok) teamBack({ error: parsed.error, open: id });
+  let failed = "";
+  try {
+    await updateTeamMember(id, parsed.data);
+  } catch (error) {
+    failed = sameEmailError(error) ? "That email is already on the team." : "Couldn't save. Try again.";
+  }
+  if (failed) teamBack({ error: failed, open: id });
+  revalidateAdmin();
+  teamBack({ saved: parsed.data.name });
+}
+
+function studyTopic(value: string) {
+  return studyTopics.some((item) => item.value === value) ? value : "other";
+}
+
+/** Research: start a study with a question, a place and how often to check it. */
+export async function createStudyAction(formData: FormData) {
+  const session = await requireAdmin();
+  if (!canPersistFarmData()) return;
+  const title = str(formData, "title").slice(0, 80);
+  if (!title) return;
+  const every = num(formData, "checkEveryDays");
+  const started = str(formData, "startedOn");
+  const study = await insertStudy({
+    title,
+    question: str(formData, "question").slice(0, 400) || null,
+    topic: studyTopic(str(formData, "topic")),
+    place: str(formData, "place").slice(0, 80) || null,
+    plotId: str(formData, "plotId") || null,
+    startedOn: isValidDateKey(started) ? started : istDateKey(),
+    checkEveryDays: every != null && every > 0 && every <= 365 ? Math.round(every) : null,
+    status: "running",
+    finding: null,
+    verdict: null,
+    createdBy: session.user?.email ?? null,
+  });
+  revalidateAdmin();
+  redirect(`/admin/research/${study.id}`);
+}
+
+/** Research: one observation on a study, with an optional reading and photo. */
+export async function addStudyNoteAction(formData: FormData) {
+  const session = await requireAdmin();
+  if (!canPersistFarmData()) {
+    return { ok: false as const, error: "The app can't save here yet." };
+  }
+  const studyId = str(formData, "studyId");
+  const study = studyId ? await getStudy(studyId) : null;
+  if (!study) return { ok: false as const, error: "That study is gone." };
+  const note = str(formData, "note").slice(0, 1000);
+  const reading = num(formData, "reading");
+  let photoUrl: string | null = null;
+  try {
+    const file = photoFile(formData);
+    photoUrl = file ? await uploadPhoto(file) : null;
+  } catch (error) {
+    return { ok: false as const, error: error instanceof Error ? error.message : "Photo upload failed." };
+  }
+  if (!note && reading == null && !photoUrl) return { ok: false as const, error: "Write what you saw, add a reading or a photo." };
+  await insertStudyNote({
+    studyId,
+    occurredAt: whenQueued(formData),
+    note: note || null,
+    reading,
+    unit: reading != null ? str(formData, "unit").slice(0, 20) || null : null,
+    photoUrl,
+    createdBy: session.user?.email ?? null,
+  });
+  revalidatePath(`/admin/research/${studyId}`);
+  revalidateAdmin();
+  return { ok: true as const };
+}
+
+/** Research: pause, restart or finish a study. Finishing records what was learned. */
+export async function updateStudyStatusAction(formData: FormData) {
+  await requireAdmin();
+  const id = str(formData, "id");
+  if (!id) return;
+  const status = str(formData, "status");
+  if (status === "running" || status === "paused") {
+    await updateStudy(id, { status });
+  } else if (status === "done") {
+    const verdictRaw = str(formData, "verdict");
+    const verdict = verdictRaw === "works" || verdictRaw === "mixed" || verdictRaw === "doesnt" ? verdictRaw : null;
+    await updateStudy(id, { status: "done", finding: str(formData, "finding").slice(0, 1000) || null, verdict });
+  }
+  revalidatePath(`/admin/research/${id}`);
   revalidateAdmin();
 }

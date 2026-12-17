@@ -9,9 +9,9 @@ export const dynamic = "force-dynamic";
 
 const tabs: AdminTab[] = [
   { href: "/admin", label: "Home", icon: "home" },
-  { href: "/admin/today", label: "Today", icon: "today" },
-  { href: "/admin/map", label: "Map", icon: "map" },
+  { href: "/admin/tasks", label: "Jobs", icon: "today" },
   { href: "/admin/log", label: "Log", icon: "log" },
+  { href: "/admin/research", label: "Research", icon: "research" },
   { href: "/admin/more", label: "More", icon: "more" },
 ];
 

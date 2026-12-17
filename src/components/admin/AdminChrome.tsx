@@ -7,7 +7,7 @@ import { usePathname } from "next/navigation";
 export type AdminTab = {
   href: string;
   label: string;
-  icon: "home" | "today" | "map" | "log" | "more";
+  icon: "home" | "today" | "map" | "log" | "research" | "more";
 };
 
 export function AdminHeader({
@@ -74,20 +74,12 @@ export function AdminTabBar({ tabs }: { tabs: AdminTab[] }) {
 function tabIsOn(href: string, path: string) {
   const base = href.split("?")[0];
   if (base === "/admin") return path === "/admin";
-  if (base === "/admin/map") return path.startsWith("/admin/map");
-  if (base === "/admin/today") return path.startsWith("/admin/today");
   if (href === "/admin/log") {
     return path === "/admin/log" || path.startsWith("/admin/log/") || path.startsWith("/admin/logs");
   }
   if (href === "/admin/more") {
-    return (
-      path.startsWith("/admin") &&
-      path !== "/admin" &&
-      !path.startsWith("/admin/map") &&
-      !path.startsWith("/admin/today") &&
-      !path.startsWith("/admin/log") &&
-      !path.startsWith("/admin/logs")
-    );
+    const own = ["/admin/tasks", "/admin/log", "/admin/research"];
+    return path.startsWith("/admin") && path !== "/admin" && !own.some((item) => path.startsWith(item));
   }
   return path === href || path.startsWith(`${href}/`) || path.startsWith(`${href}?`);
 }
@@ -115,6 +107,14 @@ function TabGlyph({ name }: { name: AdminTab["icon"] }) {
       <svg viewBox="0 0 24 24" className={common} fill="none" aria-hidden>
         <path d="M12 21s6-5.2 6-10a6 6 0 1 0-12 0c0 4.8 6 10 6 10Z" stroke="currentColor" strokeWidth="1.8" />
         <circle cx="12" cy="11" r="1.8" fill="currentColor" />
+      </svg>
+    );
+  }
+  if (name === "research") {
+    return (
+      <svg viewBox="0 0 24 24" className={common} fill="none" aria-hidden>
+        <path d="M10 4h4M11 4v5.5L6.2 17.6A1.6 1.6 0 0 0 7.6 20h8.8a1.6 1.6 0 0 0 1.4-2.4L13 9.5V4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+        <path d="M8.5 14.5h7" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
       </svg>
     );
   }

@@ -268,6 +268,74 @@ export const workers = pgTable("workers", {
   createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull(),
 });
 
+/**
+ * People who work on the farm and use the app. Details live here, not in code.
+ * Adding someone with a Gmail lets them sign in with Google as staff, until they are marked "left".
+ * Operators are still set in code and in the ADMIN_EMAILS setting.
+ */
+export const teamMembers = pgTable("team_members", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  /** Lower-case sign-in email. Optional for people who do not use the app. */
+  email: text("email"),
+  phone: text("phone"),
+  /** Job title shown on the card, such as Operations Executive. */
+  title: text("title").notNull(),
+  startedOn: text("started_on"),
+  status: text("status").$type<TeamStatus>().notNull(),
+  monthlyPay: integer("monthly_pay"),
+  dailyRate: integer("daily_rate"),
+  /** Extra modules this person can see, such as records and social. */
+  modules: jsonb("modules").$type<TeamModule[]>().notNull(),
+  note: text("note"),
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull(),
+});
+
+export type TeamStatus = "active" | "leave" | "left";
+export type TeamModule = "records" | "social";
+
+/** A study: something the farm is trying, with a question to answer and notes over time. */
+export const studies = pgTable("studies", {
+  id: text("id").primaryKey(),
+  title: text("title").notNull(),
+  /** What we want to find out. */
+  question: text("question"),
+  /** Which kind of record it is about: water, trees, soil, goats, crops or other. */
+  topic: text("topic").notNull(),
+  place: text("place"),
+  plotId: text("plot_id"),
+  startedOn: text("started_on").notNull(),
+  checkEveryDays: integer("check_every_days"),
+  status: text("status").$type<StudyStatus>().notNull(),
+  /** What we learned, written when the study ends. */
+  finding: text("finding"),
+  verdict: text("verdict").$type<StudyVerdict | null>(),
+  createdBy: text("created_by"),
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull(),
+});
+
+/** One observation on a study: what was seen, a reading if there is one, and a photo. */
+export const studyNotes = pgTable(
+  "study_notes",
+  {
+    id: text("id").primaryKey(),
+    studyId: text("study_id").notNull(),
+    occurredAt: timestamp("occurred_at", { withTimezone: true, mode: "date" }).notNull(),
+    note: text("note"),
+    reading: real("reading"),
+    unit: text("unit"),
+    photoUrl: text("photo_url"),
+    createdBy: text("created_by"),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull(),
+  },
+  (t) => [index("study_notes_study_idx").on(t.studyId, t.occurredAt)],
+);
+
+export type StudyStatus = "running" | "paused" | "done";
+export type StudyVerdict = "works" | "mixed" | "doesnt";
+
 export const briefs = pgTable("briefs", {
   id: text("id").primaryKey(),
   kind: text("kind").notNull(),
@@ -377,6 +445,9 @@ export type TreeRow = typeof trees.$inferSelect;
 export type ObservationRow = typeof observations.$inferSelect;
 export type TaskRow = typeof tasks.$inferSelect;
 export type WorkerRow = typeof workers.$inferSelect;
+export type TeamMemberRow = typeof teamMembers.$inferSelect;
+export type StudyRow = typeof studies.$inferSelect;
+export type StudyNoteRow = typeof studyNotes.$inferSelect;
 export type BriefRow = typeof briefs.$inferSelect;
 export type LedgerRow = typeof ledger.$inferSelect;
 export type FarmProfileRow = typeof farmProfile.$inferSelect;

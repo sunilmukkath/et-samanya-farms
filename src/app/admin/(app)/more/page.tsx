@@ -22,6 +22,8 @@ const work: CatalogLink[] = [
   { href: "/admin/today", label: "Today's report", hint: "Who came, work done, goats, water, problems, photos", module: null, find: "day daily report attendance whatsapp summary" },
   { href: "/admin/tasks", label: "Work list", hint: "Jobs with a due day. Tick them done with a photo.", module: "tasks", find: "task jobs assign" },
   { href: "/admin/workers", label: "Workers", hint: "Who came this week, and what is owed", module: null, find: "labour attendance wages pay coolie" },
+  { href: "/admin/research", label: "Research", hint: "Studies, observations, and the month's records", module: null, find: "study trial experiment observation analysis monthly records learning" },
+  { href: "/admin/team", label: "Team", hint: "Staff details, roles, and who can sign in", module: null, find: "staff people arjun sign in access roles" },
   { href: "/admin/brief", label: "Weekly brief", hint: "What to check this week", module: "brief", find: "tony print" },
 ];
 
@@ -56,7 +58,14 @@ export default async function AdminMorePage({
   const role = await currentRole();
   const runtime = await getRuntimeFarm();
 
-  const staffHidden = new Set(["/admin/nodes", "/admin/hardware", "/admin/setup"]);
+  const staffHidden = new Set([
+    "/admin/nodes",
+    "/admin/hardware",
+    "/admin/setup",
+    "/admin/team",
+    "/admin/map?walk=fence",
+    "/admin/map?count=1",
+  ]);
 
   function shown(links: CatalogLink[]) {
     return links.filter((link) => {
@@ -68,11 +77,11 @@ export default async function AdminMorePage({
   }
 
   const groups: MoreGroup[] = [
-    { id: "work", title: "Work", blurb: "The day's report, jobs, workers, and the note for the week.", links: shown(work) },
+    { id: "work", title: "Work", blurb: "The day's report, jobs, workers, research, and the team.", links: shown(work) },
     { id: "guide", title: "Guide", blurb: "A sick leaf, the rain record, and questions from the notes.", links: shown(guide) },
     { id: "land", title: "Land", blurb: "Map, beds, goats, and stay.", links: shown(land) },
     { id: "books", title: "Books", blurb: "Bills, the day book, and GST.", links: shown(books) },
-    { id: "setup", title: "Setup", blurb: "Sensors, the kit list, and the farm pin.", links: shown(setup) },
+    { id: "setup", title: "Setup", blurb: "Sensors, the kit list, the fence walk, and the farm pin.", links: shown(setup) },
   ].filter((group) => group.links.length);
 
   return <MoreDirectory farmName={runtime.name} groups={groups} denied={params.denied} />;

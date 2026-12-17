@@ -40,7 +40,13 @@ async function fetchFarmWeather(lat: number, lng: number, timezone: string): Pro
   url.searchParams.set("past_days", "1");
   url.searchParams.set("forecast_days", "5");
 
-  const res = await fetch(url, { next: { revalidate: 600 } });
+  let res: Response;
+  try {
+    res = await fetch(url, { next: { revalidate: 600 } });
+  } catch {
+    // No signal to the weather service. Pages and saved logs carry on without it.
+    return null;
+  }
   if (!res.ok) return null;
   const data = (await res.json()) as {
     current?: {

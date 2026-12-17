@@ -49,7 +49,7 @@ async function LoginForm({
 
         {error ? (
           <p className="mt-4 rounded-2xl bg-clay-deep/90 px-4 py-3 text-sm">
-            That sign-in is not on the farm list. Use an allowlisted email.
+            That account is not on the farm team yet. Ask Sunil to add your Gmail on the Team page, then sign in with Google.
           </p>
         ) : null}
 
