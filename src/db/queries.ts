@@ -69,6 +69,7 @@ import {
   type VoucherSource,
 } from "@/lib/accounts";
 import { mintDeviceToken } from "@/lib/iot/tokens";
+import { parseTeamSeed } from "@/lib/team";
 import { nearestPoints } from "@/lib/geo";
 
 export { isDatabaseConfigured };
@@ -468,7 +469,38 @@ export async function updateWorker(id: string, patch: Partial<Omit<WorkerRow, "i
   await client.update(workers).set(patch).where(eq(workers.id, id));
 }
 
+let teamSeeded: Promise<void> | null = null;
+
+/** Adds anyone in the TEAM_SEED setting who isn't on the Team list yet. Runs once per server. */
+function seedTeamFromEnv() {
+  teamSeeded ??= (async () => {
+    const people = parseTeamSeed(process.env.TEAM_SEED);
+    let failed = false;
+    for (const person of people) {
+      try {
+        if (person.email && (await findTeamMemberRaw(person.email))) continue;
+        await insertTeamMember(person);
+      } catch (error) {
+        failed = true;
+        console.error("Could not add a TEAM_SEED person", error instanceof Error ? error.message : error);
+      }
+    }
+    // Try again on the next request if the database was not reachable.
+    if (failed) teamSeeded = null;
+  })();
+  return teamSeeded;
+}
+
+async function findTeamMemberRaw(value: string): Promise<TeamMemberRow | null> {
+  if (fileStoreEnabled()) return fileStore.findTeamMemberByEmail(value);
+  if (!isDatabaseConfigured()) return null;
+  const client = await db();
+  const rows = await client.select().from(teamMembers).where(eq(teamMembers.email, value)).limit(1);
+  return rows[0] ?? null;
+}
+
 export async function listTeam(): Promise<TeamMemberRow[]> {
+  await seedTeamFromEnv();
   if (fileStoreEnabled()) return fileStore.listTeam();
   if (!isDatabaseConfigured()) return [];
   const client = await db();
@@ -479,11 +511,8 @@ export async function listTeam(): Promise<TeamMemberRow[]> {
 export async function findTeamMemberByEmail(email: string): Promise<TeamMemberRow | null> {
   const value = email.trim().toLowerCase();
   if (!value) return null;
-  if (fileStoreEnabled()) return fileStore.findTeamMemberByEmail(value);
-  if (!isDatabaseConfigured()) return null;
-  const client = await db();
-  const rows = await client.select().from(teamMembers).where(eq(teamMembers.email, value)).limit(1);
-  return rows[0] ?? null;
+  await seedTeamFromEnv();
+  return findTeamMemberRaw(value);
 }
 
 export async function insertTeamMember(
