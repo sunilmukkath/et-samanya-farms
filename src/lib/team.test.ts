@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { firstName, normalizeTeamEmail, parseTeamInput, teamGrantsSignIn } from "./team.ts";
+import { firstName, normalizeTeamEmail, parseTeamInput, parseTeamSeed, teamGrantsSignIn } from "./team.ts";
 
 test("emails are lower-cased and checked", () => {
   assert.equal(normalizeTeamEmail("  Arjun.T@Gmail.com "), "arjun.t@gmail.com");
@@ -46,4 +46,18 @@ test("sign-in ends when someone has left or has no email", () => {
 test("first names for the greeting", () => {
   assert.equal(firstName("Arjun Thilakan"), "Arjun");
   assert.equal(firstName(""), "");
+});
+
+test("parseTeamSeed reads people from the setting", () => {
+  const people = parseTeamSeed(
+    " Asha | Asha@Example.com | Operations Executive | 2026-12-28 ;bad|not-an-email\nNo Email|\nasha dup|asha@example.com",
+  );
+  assert.equal(people.length, 1);
+  assert.equal(people[0].name, "Asha");
+  assert.equal(people[0].email, "asha@example.com");
+  assert.equal(people[0].title, "Operations Executive");
+  assert.equal(people[0].startedOn, "2026-12-28");
+  assert.equal(people[0].status, "active");
+  assert.deepEqual(parseTeamSeed(""), []);
+  assert.deepEqual(parseTeamSeed(undefined), []);
 });

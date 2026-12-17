@@ -88,3 +88,24 @@ export function firstName(name: string | null | undefined) {
   const value = (name ?? "").trim();
   return value ? value.split(/\s+/)[0] : "";
 }
+
+/**
+ * Reads the TEAM_SEED setting, which adds people to the Team list without putting their
+ * details in the code. One person per line or per ";", fields split by "|":
+ *   Name|email|Title|YYYY-MM-DD
+ * Only the name and email are needed. Bad entries are skipped.
+ */
+export function parseTeamSeed(raw: string | null | undefined): TeamInput[] {
+  if (!raw) return [];
+  const seen = new Set<string>();
+  const people: TeamInput[] = [];
+  for (const entry of raw.split(/[;\n]/)) {
+    if (!entry.trim()) continue;
+    const [name = "", email = "", title = "", startedOn = ""] = entry.split("|");
+    const parsed = parseTeamInput({ name, email, title, startedOn, status: "active" });
+    if (!parsed.ok || !parsed.data.email || seen.has(parsed.data.email)) continue;
+    seen.add(parsed.data.email);
+    people.push(parsed.data);
+  }
+  return people;
+}
