@@ -44,7 +44,7 @@ export function getDb() {
 
 export async function ensureSchema() {
   if (!process.env.DATABASE_URL) return;
-  if (globalForDb.farmDbReady === 4) return;
+  if (globalForDb.farmDbReady === 5) return;
   const sql = getSql();
 
   await sql`CREATE TABLE IF NOT EXISTS species_catalog (
@@ -159,6 +159,53 @@ export async function ensureSchema() {
     active boolean NOT NULL DEFAULT true,
     created_at timestamptz NOT NULL DEFAULT now()
   )`;
+
+  await sql`CREATE TABLE IF NOT EXISTS team_members (
+    id text PRIMARY KEY,
+    name text NOT NULL,
+    email text,
+    phone text,
+    title text NOT NULL,
+    started_on text,
+    status text NOT NULL DEFAULT 'active',
+    monthly_pay integer,
+    daily_rate integer,
+    modules jsonb NOT NULL DEFAULT '[]'::jsonb,
+    note text,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now()
+  )`;
+  await sql`CREATE UNIQUE INDEX IF NOT EXISTS team_members_email_key ON team_members (email) WHERE email IS NOT NULL`;
+
+  await sql`CREATE TABLE IF NOT EXISTS studies (
+    id text PRIMARY KEY,
+    title text NOT NULL,
+    question text,
+    topic text NOT NULL DEFAULT 'other',
+    place text,
+    plot_id text,
+    started_on text NOT NULL,
+    check_every_days integer,
+    status text NOT NULL DEFAULT 'running',
+    finding text,
+    verdict text,
+    created_by text,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now()
+  )`;
+
+  await sql`CREATE TABLE IF NOT EXISTS study_notes (
+    id text PRIMARY KEY,
+    study_id text NOT NULL,
+    occurred_at timestamptz NOT NULL DEFAULT now(),
+    note text,
+    reading real,
+    unit text,
+    photo_url text,
+    created_by text,
+    created_at timestamptz NOT NULL DEFAULT now()
+  )`;
+  await sql`CREATE INDEX IF NOT EXISTS study_notes_study_idx ON study_notes (study_id, occurred_at)`;
 
   await sql`CREATE TABLE IF NOT EXISTS briefs (
     id text PRIMARY KEY,
@@ -389,5 +436,5 @@ export async function ensureSchema() {
       VALUES (${"farm"}, NULL, NULL, ${mintDeviceToken()}, now(), now())`;
   }
 
-  globalForDb.farmDbReady = 4;
+  globalForDb.farmDbReady = 5;
 }

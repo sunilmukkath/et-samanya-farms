@@ -44,12 +44,13 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   },
   callbacks: {
     async signIn({ user, account, profile }) {
-      if (!isFarmEmail(user.email)) return false;
-      if (account?.provider === "google") {
-        const googleProfile = profile as { email_verified?: boolean } | undefined;
-        if (googleProfile?.email_verified === false) return false;
-      }
-      return true;
+      const googleProfile = profile as { email_verified?: boolean } | undefined;
+      if (account?.provider === "google" && googleProfile?.email_verified === false) return false;
+      if (isFarmEmail(user.email)) return true;
+      // People added on the Team page sign in with Google only, and only with a Gmail that Google has verified.
+      if (account?.provider !== "google" || googleProfile?.email_verified !== true) return false;
+      const { resolveFarmRole } = await import("@/lib/roles");
+      return (await resolveFarmRole(user.email)) === "staff";
     },
   },
 });

@@ -21,6 +21,9 @@ import type {
   SpeciesRow,
   TaskRow,
   TreeRow,
+  TeamMemberRow,
+  StudyRow,
+  StudyNoteRow,
   WorkerRow,
   ZoneRow,
 } from "@/db/schema";
@@ -38,6 +41,9 @@ type FarmFile = {
   animals: AnimalRow[];
   tasks: TaskRow[];
   workers: WorkerRow[];
+  team: TeamMemberRow[];
+  studies: StudyRow[];
+  studyNotes: StudyNoteRow[];
   briefs: BriefRow[];
   ledger: LedgerRow[];
   profile: FarmProfileRow | null;
@@ -106,6 +112,41 @@ function revive(data: Partial<FarmFile>): FarmFile {
       dailyRate: row.dailyRate ?? null,
       phone: row.phone ?? null,
       active: row.active !== false,
+      createdAt: new Date(row.createdAt),
+    })),
+    team: (data.team ?? []).map((row) => ({
+      ...row,
+      email: row.email ?? null,
+      phone: row.phone ?? null,
+      startedOn: row.startedOn ?? null,
+      status: row.status ?? "active",
+      monthlyPay: row.monthlyPay ?? null,
+      dailyRate: row.dailyRate ?? null,
+      modules: row.modules ?? [],
+      note: row.note ?? null,
+      createdAt: new Date(row.createdAt),
+      updatedAt: new Date(row.updatedAt ?? row.createdAt),
+    })),
+    studies: (data.studies ?? []).map((row) => ({
+      ...row,
+      question: row.question ?? null,
+      place: row.place ?? null,
+      plotId: row.plotId ?? null,
+      checkEveryDays: row.checkEveryDays ?? null,
+      finding: row.finding ?? null,
+      verdict: row.verdict ?? null,
+      createdBy: row.createdBy ?? null,
+      createdAt: new Date(row.createdAt),
+      updatedAt: new Date(row.updatedAt ?? row.createdAt),
+    })),
+    studyNotes: (data.studyNotes ?? []).map((row) => ({
+      ...row,
+      note: row.note ?? null,
+      reading: row.reading ?? null,
+      unit: row.unit ?? null,
+      photoUrl: row.photoUrl ?? null,
+      createdBy: row.createdBy ?? null,
+      occurredAt: new Date(row.occurredAt),
       createdAt: new Date(row.createdAt),
     })),
     briefs: (data.briefs ?? []).map((row) => ({
@@ -198,6 +239,9 @@ function seed(): FarmFile {
     animals: [],
     tasks: [],
     workers: [],
+    team: [],
+    studies: [],
+    studyNotes: [],
     briefs: [],
     ledger: [],
     profile: {
@@ -473,6 +517,68 @@ export const fileStore = {
       const row = data.workers.find((worker) => worker.id === id);
       if (!row) return;
       Object.assign(row, patch);
+    });
+  },
+  async listTeam() {
+    const data = await read();
+    return [...data.team].sort((a, b) => a.name.localeCompare(b.name));
+  },
+  async findTeamMemberByEmail(email: string) {
+    const data = await read();
+    return data.team.find((row) => row.email === email) ?? null;
+  },
+  insertTeamMember(row: TeamMemberRow) {
+    return mutate((data) => {
+      if (row.email && data.team.some((member) => member.email === row.email)) {
+        throw new Error("That email is already on the team.");
+      }
+      data.team.push(row);
+      return row;
+    });
+  },
+  updateTeamMember(id: string, patch: Partial<TeamMemberRow>) {
+    return mutate((data) => {
+      const row = data.team.find((member) => member.id === id);
+      if (!row) return;
+      if (patch.email && data.team.some((member) => member.id !== id && member.email === patch.email)) {
+        throw new Error("That email is already on the team.");
+      }
+      Object.assign(row, patch);
+    });
+  },
+  async listStudies() {
+    const data = await read();
+    return [...data.studies].sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
+  },
+  async getStudy(id: string) {
+    const data = await read();
+    return data.studies.find((row) => row.id === id) ?? null;
+  },
+  insertStudy(row: StudyRow) {
+    return mutate((data) => {
+      data.studies.push(row);
+      return row;
+    });
+  },
+  updateStudy(id: string, patch: Partial<StudyRow>) {
+    return mutate((data) => {
+      const row = data.studies.find((study) => study.id === id);
+      if (!row) return;
+      Object.assign(row, patch);
+    });
+  },
+  async listStudyNotes(studyId?: string) {
+    const data = await read();
+    return data.studyNotes
+      .filter((row) => !studyId || row.studyId === studyId)
+      .sort((a, b) => b.occurredAt.getTime() - a.occurredAt.getTime());
+  },
+  insertStudyNote(row: StudyNoteRow) {
+    return mutate((data) => {
+      data.studyNotes.push(row);
+      const study = data.studies.find((item) => item.id === row.studyId);
+      if (study) study.updatedAt = row.createdAt;
+      return row;
     });
   },
   async getTask(id: string) {

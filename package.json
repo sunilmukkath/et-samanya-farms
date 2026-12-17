@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --experimental-strip-types --test src/lib/accounts.test.ts src/lib/daily.test.ts",
+    "test": "node --experimental-strip-types --test src/lib/accounts.test.ts src/lib/daily.test.ts src/lib/team.test.ts src/lib/research.test.ts",
     "db:push": "drizzle-kit push"
   },
   "dependencies": {

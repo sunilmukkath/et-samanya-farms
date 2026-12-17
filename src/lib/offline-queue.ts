@@ -7,7 +7,7 @@
  * fits. Entries left by the older localStorage queue are moved over on first use.
  */
 
-export type QueueKind = "observation" | "day" | "task";
+export type QueueKind = "observation" | "day" | "task" | "study";
 
 export type QueuedEntry = {
   id: string;

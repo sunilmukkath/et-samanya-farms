@@ -22,6 +22,9 @@ import {
   speciesCatalog,
   tasks,
   workers,
+  teamMembers,
+  studies,
+  studyNotes,
   trees,
   type AlertRow,
   type AnimalRow,
@@ -46,6 +49,9 @@ import {
   type SpeciesRow,
   type TaskRow,
   type WorkerRow,
+  type TeamMemberRow,
+  type StudyRow,
+  type StudyNoteRow,
   type TreeHealth,
   type TreeRow,
   type ZoneRow,
@@ -460,6 +466,94 @@ export async function updateWorker(id: string, patch: Partial<Omit<WorkerRow, "i
   if (fileStoreEnabled()) return fileStore.updateWorker(id, patch);
   const client = await db();
   await client.update(workers).set(patch).where(eq(workers.id, id));
+}
+
+export async function listTeam(): Promise<TeamMemberRow[]> {
+  if (fileStoreEnabled()) return fileStore.listTeam();
+  if (!isDatabaseConfigured()) return [];
+  const client = await db();
+  const rows = await client.select().from(teamMembers);
+  return rows.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export async function findTeamMemberByEmail(email: string): Promise<TeamMemberRow | null> {
+  const value = email.trim().toLowerCase();
+  if (!value) return null;
+  if (fileStoreEnabled()) return fileStore.findTeamMemberByEmail(value);
+  if (!isDatabaseConfigured()) return null;
+  const client = await db();
+  const rows = await client.select().from(teamMembers).where(eq(teamMembers.email, value)).limit(1);
+  return rows[0] ?? null;
+}
+
+export async function insertTeamMember(
+  input: Omit<TeamMemberRow, "id" | "createdAt" | "updatedAt"> & { id?: string },
+) {
+  const now = new Date();
+  const row: TeamMemberRow = { ...input, id: input.id ?? crypto.randomUUID(), createdAt: now, updatedAt: now };
+  if (fileStoreEnabled()) return fileStore.insertTeamMember(row);
+  const client = await db();
+  await client.insert(teamMembers).values(row);
+  return row;
+}
+
+export async function updateTeamMember(
+  id: string,
+  patch: Partial<Omit<TeamMemberRow, "id" | "createdAt" | "updatedAt">>,
+) {
+  const next = { ...patch, updatedAt: new Date() };
+  if (fileStoreEnabled()) return fileStore.updateTeamMember(id, next);
+  const client = await db();
+  await client.update(teamMembers).set(next).where(eq(teamMembers.id, id));
+}
+
+export async function listStudies(): Promise<StudyRow[]> {
+  if (fileStoreEnabled()) return fileStore.listStudies();
+  if (!isDatabaseConfigured()) return [];
+  const client = await db();
+  return client.select().from(studies).orderBy(desc(studies.updatedAt));
+}
+
+export async function getStudy(id: string): Promise<StudyRow | null> {
+  if (fileStoreEnabled()) return fileStore.getStudy(id);
+  if (!isDatabaseConfigured()) return null;
+  const client = await db();
+  const rows = await client.select().from(studies).where(eq(studies.id, id)).limit(1);
+  return rows[0] ?? null;
+}
+
+export async function insertStudy(input: Omit<StudyRow, "id" | "createdAt" | "updatedAt">) {
+  const now = new Date();
+  const row: StudyRow = { ...input, id: crypto.randomUUID(), createdAt: now, updatedAt: now };
+  if (fileStoreEnabled()) return fileStore.insertStudy(row);
+  const client = await db();
+  await client.insert(studies).values(row);
+  return row;
+}
+
+export async function updateStudy(id: string, patch: Partial<Omit<StudyRow, "id" | "createdAt" | "updatedAt">>) {
+  const next = { ...patch, updatedAt: new Date() };
+  if (fileStoreEnabled()) return fileStore.updateStudy(id, next);
+  const client = await db();
+  await client.update(studies).set(next).where(eq(studies.id, id));
+}
+
+export async function listStudyNotes(studyId?: string, limit = 400): Promise<StudyNoteRow[]> {
+  if (fileStoreEnabled()) return (await fileStore.listStudyNotes(studyId)).slice(0, limit);
+  if (!isDatabaseConfigured()) return [];
+  const client = await db();
+  const query = client.select().from(studyNotes);
+  const rows = studyId ? await query.where(eq(studyNotes.studyId, studyId)).orderBy(desc(studyNotes.occurredAt)).limit(limit) : await query.orderBy(desc(studyNotes.occurredAt)).limit(limit);
+  return rows;
+}
+
+export async function insertStudyNote(input: Omit<StudyNoteRow, "id" | "createdAt">) {
+  const row: StudyNoteRow = { ...input, id: crypto.randomUUID(), createdAt: new Date() };
+  if (fileStoreEnabled()) return fileStore.insertStudyNote(row);
+  const client = await db();
+  await client.insert(studyNotes).values(row);
+  await client.update(studies).set({ updatedAt: row.createdAt }).where(eq(studies.id, row.studyId));
+  return row;
 }
 
 export async function latestBrief(kind?: string): Promise<BriefRow | null> {
