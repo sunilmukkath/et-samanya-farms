@@ -1,4 +1,4 @@
-import { insertTask, listObservations, listTasks, listTrees } from "@/db/queries";
+import { insertTask, listAnimals, listObservations, listTasks, listTrees } from "@/db/queries";
 import type { ObservationDomain, TaskRow } from "@/db/schema";
 import { evaluateFarmRules } from "@/lib/iot/rules";
 import { phiHolds, phiLabel } from "@/lib/phi";
@@ -59,6 +59,14 @@ export async function deriveFarmTasks(): Promise<TaskRow[]> {
   }
   if (runtime.domains.some((d) => d.slug === "harvest") && daysAgo(lastHarvest?.occurredAt) >= 6) {
     wanted.push({ title: "Walk harvest beds", domain: "harvest", treeId: null });
+  }
+  if (modules.has("animals")) {
+    const herd = (await listAnimals()).filter((animal) => animal.status === "active");
+    const lastDeworm = observations.find((row) => row.domain === "animals" && row.details?.animalEvent === "Deworm");
+    const planned = existing.some((task) => !task.completedAt && task.title.startsWith("Deworm the goats"));
+    if (herd.length && !planned && daysAgo(lastDeworm?.occurredAt) >= 90) {
+      wanted.push({ title: "Deworm the goats", domain: "animals", treeId: null });
+    }
   }
   for (const hold of phiHolds(observations)) {
     wanted.push({

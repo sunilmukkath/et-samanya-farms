@@ -33,18 +33,3 @@ export async function loadFieldStart(): Promise<FieldStart> {
     onboarded: Boolean(runtime.onboardedAt),
   };
 }
-
-/** Where to send someone who opens a page before the fence and the tree count are done. */
-export function fieldStartRedirect(start: FieldStart, pathWithSearch: string): string | null {
-  if (start.step === "ready") return null;
-  const q = pathWithSearch.indexOf("?");
-  const path = q === -1 ? pathWithSearch : pathWithSearch.slice(0, q);
-  const params = new URLSearchParams(q === -1 ? "" : pathWithSearch.slice(q + 1));
-  if (!start.onboarded && path.startsWith("/admin/setup")) return null;
-  if (path === "/admin") return null;
-  if (path === "/admin/map") {
-    if (start.step === "fence" && params.get("walk") !== "fence") return "/admin/map?walk=fence";
-    return null;
-  }
-  return "/admin";
-}

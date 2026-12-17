@@ -6,10 +6,14 @@ export function ShareNote({
   title,
   text,
   photoUrl,
+  label = "Share",
+  className = "text-sm font-semibold text-leaf-deep",
 }: {
   title: string;
   text: string;
   photoUrl?: string | null;
+  label?: string;
+  className?: string;
 }) {
   const [busy, setBusy] = useState(false);
   const caption = [title, text].filter(Boolean).join("\n");
@@ -43,8 +47,8 @@ export function ShareNote({
   }
 
   return (
-    <button type="button" onClick={() => void share()} disabled={busy} className="text-sm font-semibold text-leaf-deep">
-      {busy ? "Sharing…" : "Share"}
+    <button type="button" onClick={() => void share()} disabled={busy} className={className}>
+      {busy ? "Sharing…" : label}
     </button>
   );
 }

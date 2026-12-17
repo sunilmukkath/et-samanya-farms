@@ -56,7 +56,7 @@ export const tamilNaduAgroforestry: BiomeCatalog = {
   ],
   zoneLabels: ["Trees", "Solo crops", "Walk-paths & open ground", "Pond", "Animal husbandry", "Horticulture", "House, store, tank"],
   kitItems: ["Solar pump", "Drip", "Tank", "Tool", "Other"],
-  defaultAnimalKind: "Cattle",
+  defaultAnimalKind: "Goat",
   rules: [
     {
       id: "pond-low",

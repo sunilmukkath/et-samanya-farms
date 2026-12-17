@@ -50,6 +50,12 @@ function normalizeProfile(value: FarmProfile): FarmProfile {
     bedCensusTarget: value.bedCensusTarget ?? null,
     treeCensusTarget: value.treeCensusTarget ?? null,
     censusDoneAt: value.censusDoneAt ?? null,
+    // Samanya keeps goats. Older saved profiles still say cattle from the first template.
+    defaultAnimalKind:
+      (value.id === "samanya" || /samanya/i.test(value.name ?? "")) &&
+      (!value.defaultAnimalKind || value.defaultAnimalKind === "Cattle")
+        ? "Goat"
+        : value.defaultAnimalKind,
   };
 }
 

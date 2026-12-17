@@ -1,5 +1,5 @@
 import type { AccountType, GstKind, PaymentMode, VoucherKind, VoucherSource } from "@/lib/accounts";
-import { index, integer, jsonb, pgTable, real, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { boolean, index, integer, jsonb, pgTable, real, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 
 export const observationDomains = [
   "trees",
@@ -117,6 +117,28 @@ export type ObservationDetails = {
   treeCount?: number;
   plantCount?: number;
   section?: string;
+  /** Who came to work, from the day report. */
+  workers?: WorkerDay[];
+  /** Day report: everything filed together shares one id and date. */
+  reportId?: string;
+  reportDate?: string;
+  /** Extra photos beyond the first, from the day report. */
+  photos?: string[];
+  sickCount?: number;
+  problem?: string;
+  /** Goat records: Kidding, Deworm, Vaccine, Weight, Sick, Death, Sold, Bought. */
+  animalEvent?: string;
+  kidsBorn?: number;
+  weightKg?: number;
+  product?: string;
+  nextDueOn?: string;
+};
+
+export type WorkerDay = {
+  workerId?: string | null;
+  name: string;
+  day: "full" | "half";
+  rate?: number | null;
 };
 
 export type BriefStats = {
@@ -231,6 +253,19 @@ export const tasks = pgTable("tasks", {
   completedAt: timestamp("completed_at", { withTimezone: true, mode: "date" }),
   completedObservationId: text("completed_observation_id"),
   createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull(),
+  assignee: text("assignee"),
+  note: text("note"),
+  createdBy: text("created_by"),
+});
+
+export const workers = pgTable("workers", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  /** Rupees for a full day. Half a day pays half. */
+  dailyRate: integer("daily_rate"),
+  phone: text("phone"),
+  active: boolean("active").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull(),
 });
 
 export const briefs = pgTable("briefs", {
@@ -341,6 +376,7 @@ export type AnimalRow = typeof animals.$inferSelect;
 export type TreeRow = typeof trees.$inferSelect;
 export type ObservationRow = typeof observations.$inferSelect;
 export type TaskRow = typeof tasks.$inferSelect;
+export type WorkerRow = typeof workers.$inferSelect;
 export type BriefRow = typeof briefs.$inferSelect;
 export type LedgerRow = typeof ledger.$inferSelect;
 export type FarmProfileRow = typeof farmProfile.$inferSelect;

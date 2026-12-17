@@ -19,7 +19,9 @@ const guide: CatalogLink[] = [
 ];
 
 const work: CatalogLink[] = [
-  { href: "/admin/tasks", label: "Work list", hint: "What needs a walk", module: "tasks", find: "task jobs" },
+  { href: "/admin/today", label: "Today's report", hint: "Who came, work done, goats, water, problems, photos", module: null, find: "day daily report attendance whatsapp summary" },
+  { href: "/admin/tasks", label: "Work list", hint: "Jobs with a due day. Tick them done with a photo.", module: "tasks", find: "task jobs assign" },
+  { href: "/admin/workers", label: "Workers", hint: "Who came this week, and what is owed", module: null, find: "labour attendance wages pay coolie" },
   { href: "/admin/brief", label: "Weekly brief", hint: "What to check this week", module: "brief", find: "tony print" },
 ];
 
@@ -29,7 +31,7 @@ const land: CatalogLink[] = [
   { href: "/admin/map", label: "Map", hint: "Trees, beds, and the fence on this land", module: "map", find: "gps walk outline" },
   { href: "/admin/plots", label: "Plots", hint: "Named beds on the map", module: "plots" },
   { href: "/admin/stands", label: "Beds", hint: "Crop cycles on horticulture rows", module: "stands", find: "plants horticulture" },
-  { href: "/admin/animals", label: "Animals", hint: "Herd as entities", module: "animals", find: "cattle feed" },
+  { href: "/admin/animals", label: "Goats", hint: "Herd, kids, deworming, vaccines", module: "animals", find: "goat cattle animals feed kidding deworm vaccine" },
   { href: "/admin/stay", label: "Stay", hint: "Occupancy history", module: "stay", find: "guests farm stay" },
 ];
 
@@ -54,18 +56,21 @@ export default async function AdminMorePage({
   const role = await currentRole();
   const runtime = await getRuntimeFarm();
 
+  const staffHidden = new Set(["/admin/nodes", "/admin/hardware", "/admin/setup"]);
+
   function shown(links: CatalogLink[]) {
     return links.filter((link) => {
       if (link.module === "ledger" && role === "staff") return false;
+      if (role === "staff" && staffHidden.has(link.href)) return false;
       if (link.module && !runtime.modules.includes(link.module)) return false;
       return true;
     });
   }
 
   const groups: MoreGroup[] = [
+    { id: "work", title: "Work", blurb: "The day's report, jobs, workers, and the note for the week.", links: shown(work) },
     { id: "guide", title: "Guide", blurb: "A sick leaf, the rain record, and questions from the notes.", links: shown(guide) },
-    { id: "work", title: "Work", blurb: "What to walk, and the note for the week.", links: shown(work) },
-    { id: "land", title: "Land", blurb: "Map, beds, animals, and stay.", links: shown(land) },
+    { id: "land", title: "Land", blurb: "Map, beds, goats, and stay.", links: shown(land) },
     { id: "books", title: "Books", blurb: "Bills, the day book, and GST.", links: shown(books) },
     { id: "setup", title: "Setup", blurb: "Sensors, the kit list, and the farm pin.", links: shown(setup) },
   ].filter((group) => group.links.length);

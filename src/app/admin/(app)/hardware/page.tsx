@@ -1,5 +1,6 @@
 import { hardwareRecurring, samanyaHardwareKit } from "@/lib/iot/hardware";
 import Link from "next/link";
+import { requireOperator } from "@/lib/admin";
 
 const waveLabel = {
   have: "Already enough",
@@ -8,7 +9,8 @@ const waveLabel = {
   skip: "Do not buy",
 };
 
-export default function HardwarePage() {
+export default async function HardwarePage() {
+  await requireOperator();
   return (
     <div className="mx-auto max-w-xl px-4 py-5 pb-8">
       <h1 className="font-display text-3xl sm:text-4xl">4-acre kit</h1>

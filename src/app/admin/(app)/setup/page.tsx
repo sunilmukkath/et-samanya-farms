@@ -1,11 +1,12 @@
 import { FarmSetupWizard } from "@/components/admin/FarmSetupWizard";
-import { currentRole } from "@/lib/admin";
+import { currentRole, requireOperator } from "@/lib/admin";
 import { kernelChecks } from "@/lib/kernel";
 import { getFarmProfile } from "@/lib/profile";
 
 export default async function SetupPage() {
   const profile = await getFarmProfile();
   const checks = kernelChecks();
+  await requireOperator();
   const role = await currentRole();
 
   return (
